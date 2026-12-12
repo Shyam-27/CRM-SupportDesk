@@ -85,22 +85,25 @@ All `/tickets/*` endpoints enforce strict server-side tenant isolation (`company
 | `GET` | `/tickets/{ticket_id}/history` | All (tenant-checked) | Audit log of ticket changes (scoped to tenant; internal-note events excluded for `customer`) |
 | `GET` | `/tickets/{ticket_id}/comments` | All (tenant-checked) | List comments (excludes `is_internal=true` for `customer`) |
 | `POST` | `/tickets/{ticket_id}/comments` | All (tenant-checked) | Add reply or internal note (`is_internal=true` rejected with `403` for `customer`); resumes SLA if customer replies on `waiting_on_customer` |
-| `POST` | `/tickets/{ticket_id}/attachments` | All (tenant-checked) | Upload validated attachment (`multipart/form-data`, extension/MIME/magic-byte & size checks) |
-| `GET` | `/tickets/{ticket_id}/attachments/{attachment_id}/download` | All (tenant-checked) | Authenticated download verifying `(ticket_id, attachment_id)` & tenant ownership with safe headers |
+| `GET` | `/tickets/{ticket_id}/attachments` | All (tenant-checked) | List ticket attachment metadata (stored filenames & disk paths omitted) |
+| `POST` | `/tickets/{ticket_id}/attachments` | All (tenant-checked) | Streaming validated upload (<= 5 MB; `.log,.txt,.json,.csv,.pcap,.pcapng,.zip,.tar,.gz,.tgz`; PE/ELF/Mach-O & path-traversal rejected) |
+| `GET` | `/tickets/{ticket_id}/attachments/{attachment_id}/download` | All (tenant-checked) | Authenticated download with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff` |
 
 ### 2.7 SLA Policies (`/sla`)
 | Method | Path | Roles | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/sla/policies` | All | List configured SLA rules per priority |
-| `PUT` | `/sla/policies/{priority}` | `admin` | Update `first_response_minutes`, `resolution_minutes`, `is_active` |
-| `GET` | `/sla/breaches` | `team_lead`, `admin` | List currently breached or escalated tickets |
+| `GET` | `/sla/policies` | Any Authenticated | List configured SLA rules per priority |
+| `POST` | `/sla/policies` | `admin` | Create SLA rule for an unconfigured priority (`409` on duplicate) |
+| `PUT` | `/sla/policies/{priority}` | `admin` | Update `name`, `first_response_minutes`, `resolution_minutes`, `is_active` (existing ticket snapshots unaffected) |
+| `GET` | `/sla/tickets/{ticket_id}` | All (tenant-checked) | Retrieve per-ticket snapshotted SLA status & deadlines (`404` on cross-company ID) |
+| `GET` | `/sla/breaches` | `team_lead`, `admin` | List currently breached or escalated tickets (`breach_type` filter) |
 
 ### 2.8 Notifications (`/notifications`)
 | Method | Path | Roles | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/notifications` | Any Authenticated | List strictly current user's notifications (`user_id == current_user.id`, `unread_only`, pagination) |
-| `PATCH` | `/notifications/{notification_id}/read` | Any Authenticated (owner) | Mark single notification as read (returns `403`/`404` if owned by another user) |
-| `POST` | `/notifications/read-all` | Any Authenticated | Mark all current user's notifications as read |
+| `GET` | `/notifications` | Any Authenticated | List strictly current user's notifications (`user_id == current_user.id`, `unread_only`, `unread_count`, pagination) |
+| `PATCH` | `/notifications/{notification_id}/read` | Any Authenticated (owner) | Mark single notification as read (`404` if missing or owned by another user) |
+| `POST` | `/notifications/read-all` | Any Authenticated | Mark all current user's unread notifications as read |
 
 ### 2.9 Analytics & Dashboards (`/analytics`)
 | Method | Path | Roles | Description |

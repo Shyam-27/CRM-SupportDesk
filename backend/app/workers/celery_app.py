@@ -19,4 +19,10 @@ celery_app.conf.update(
     accept_content=["json"],
     task_track_started=True,
     broker_connection_retry_on_startup=True,
+    beat_schedule={
+        "sla-breach-sweep-every-minute": {
+            "task": "app.workers.tasks.sla_breach_sweep_task",
+            "schedule": 60.0,
+        },
+    },
 )

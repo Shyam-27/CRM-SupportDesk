@@ -69,7 +69,7 @@
   4. **SLA pause and resume**: Multiple `waiting_on_customer` pause/resume cycles accumulate `total_paused_seconds`, extend deadlines accurately, and prevent false breaches while paused.
   5. **Seven-day reopening boundary**: Reopening at `6d 23h` succeeds; reopening at `7d 1m` or on a `closed` ticket returns `422 Unprocessable Entity`.
   6. **Concurrent ticket updates**: Simultaneous updates with the same `version` succeed once (`version + 1`) and return `409 Conflict` for the stale writer.
-  7. **Invalid attachment uploads**: Disallowed extensions (`.exe`, `.svg`, `.html`), spoofed MIME headers failing magic-byte verification, and files exceeding `5 MB` are rejected (`422`).
+  7. **Invalid attachment uploads**: Disallowed extensions (`.exe`, `.sh`, `.html`, `.svg`, `.png`), PE/ELF/Mach-O executable signatures, path-traversal filenames, spoofed MIME headers failing magic-byte verification, and files exceeding `5 MB` are rejected (`422`).
   8. **AI fallback without an API key**: Missing/empty `AI_API_KEY` or provider failure executes `RuleBasedFallbackProvider` cleanly with `is_fallback=true` and `provider_used="fallback_rules"`.
 - Add Vitest + React Testing Library component tests and **Playwright** end-to-end tests covering login/role routing, customer ticket submission, agent reply vs internal note isolation, assignment, and SLA admin updates.
 - Verify clean-database migrations, idempotent seeding, and `docker compose up --build` health checks in under 15 minutes.

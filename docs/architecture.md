@@ -57,15 +57,14 @@ To keep business logic out of HTTP route handlers and maintain testability:
      - **TicketService**: State machine enforcement (strict `ALLOWED_TRANSITIONS` + role checks), 7-day reopen window (`resolved` only; `closed` is terminal), optimistic locking (`version`), audit trail (`ticket_history`).
      - **SLAService**: Calendar-hour UTC calculations (initial scope), per-ticket SLA policy snapshotting, separate first-response and resolution tracking, cumulative multi-cycle pause/resume on `waiting_on_customer`, reopen SLA continuation, breach detection, Team Lead escalation.
      - **AssignmentService**: Manual assignment and race-safe round-robin assignment across active & available agents (`SELECT ... FOR UPDATE`).
-     - **NotificationService**: Idempotent notification creation (`idempotency_key`) and optional email dispatch.
-     - **AttachmentService**: Allowlist MIME/extension + magic-byte verification, size cap, UUID storage paths.
+     - **NotificationService & EmailService**: Idempotent notification creation (`idempotency_key`) and non-blocking SMTP email dispatch with automatic logger-stub fallback when SMTP is disabled or unavailable.
+     - **AttachmentService**: Streaming size limit (`5 MB`), path-traversal rejection, strict extension/MIME/magic-byte verification (`.log`, `.txt`, `.json`, `.csv`, `.pcap`, `.pcapng`, `.zip`, `.tar`, `.gz`, `.tgz`), executable binary rejection (PE/ELF/Mach-O), UUID storage paths, and safe download headers (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`).
      - **AIService**: Context sanitization (no internal notes, no cross-company data), provider selection, and transparent fallback execution.
 4. **Repository Layer (`app/repositories/`)**:
    - Encapsulates SQLAlchemy 2.x queries.
    - Enforces tenant isolation for customer-scoped queries (`company_id == current_user.company_id`).
 5. **Workers (`app/workers/`)**:
-   - Celery tasks for periodic SLA breach detection/escalation (`sla_breach_sweep`), asynchronous AI enrichment, and optional email notifications.
-   - Redis distributed locks prevent overlapping Celery Beat job executions.
+   - Celery Beat schedules `sla_breach_sweep_task` every 60 seconds with automatic retry/backoff (`max_retries=3`, `acks_late=True`) and a Redis distributed lock (`lock:sla_breach_sweep`) so concurrent workers cannot emit duplicate breach notifications or audit rows.
    - *Scope Note*: Ticket closure (`resolved` → `closed`) is manual in the initial release; automated closure after 7 days is deferred as a future enhancement.
 
 ---
@@ -230,7 +229,7 @@ CRM/
 | **Duplicate SLA breach alerts / Celery beat overlap** | Notification spam | Atomic `UPDATE ... WHERE breached = FALSE` + Redis distributed lock + `UNIQUE(idempotency_key)` on `notifications` with `ON CONFLICT DO NOTHING`. |
 | **Round-robin assigning to offline/inactive agents** | Unattended tickets | PostgreSQL `SELECT ... FOR UPDATE` over `role='agent' AND is_active=TRUE AND is_available=TRUE` ordered by `last_assigned_at ASC NULLS FIRST`. |
 | **Cross-tenant data leakage via API or AI** | Severe security breach | DB-level composite FK `(company_id, contact_id)`, repository-level `company_id` filter for customers, and strict exclusion of internal notes & foreign-company tickets from AI prompts. |
-| **Malicious or oversized file uploads** | XSS / DoS / Disk exhaustion | Strict extension + MIME + magic-byte validation, streaming size cap (`5 MB`), UUID disk names, `Content-Disposition: attachment` + `nosniff`. |
+| **Malicious or oversized file uploads** | XSS / DoS / Disk exhaustion | Strict extension (`.log`, `.txt`, `.json`, `.csv`, `.pcap`, `.pcapng`, `.zip`, `.tar`, `.gz`, `.tgz`), MIME, magic-byte & PE/ELF/Mach-O rejection, streaming `5 MB` cap, path-traversal check, UUID disk names, `Content-Disposition: attachment` + `nosniff`. |
 | **External AI API missing / rate-limited / down** | Ticket workflow blocked | Graceful catch + automatic fallback to deterministic `RuleBasedFallbackProvider`; response explicitly marks `is_fallback: true` and `provider_used: "fallback_rules"`. |
 | **Development vs Docker Python parity** | Native wheel build mismatches | Standardize on **Python 3.12** both locally (managed via `uv`) and in Docker (`python:3.12-slim`) with pure-wheel dependencies (`psycopg[binary]`, `pwdlib[argon2]`). |
 

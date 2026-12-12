@@ -193,6 +193,8 @@ def _apply_status_transition(
         ticket.resolved_at = now
         if sla is not None:
             sla.resolved_at = now
+            if now > sla.resolution_due_at:
+                sla.resolution_breached = True
         event_type = "status_changed"
     elif target_status == TicketStatus.CLOSED:
         ticket.closed_at = now

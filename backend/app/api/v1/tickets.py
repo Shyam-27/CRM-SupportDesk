@@ -1,6 +1,7 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import TenantScope, get_tenant_scope, require_roles
@@ -12,6 +13,7 @@ from app.models.enums import (
     UserRole,
 )
 from app.models.user import User
+from app.schemas.attachment import AttachmentResponse
 from app.schemas.ticket import (
     TicketAssignRequest,
     TicketCloseRequest,
@@ -24,7 +26,7 @@ from app.schemas.ticket import (
     TicketReopenRequest,
     TicketUpdateRequest,
 )
-from app.services import ticket_service
+from app.services import attachment_service, ticket_service
 
 router = APIRouter(prefix="/tickets", tags=["Tickets"])
 
@@ -197,3 +199,60 @@ def list_history(
     """Retrieve immutable ticket audit history (internal-note events hidden from customers)."""
     history = ticket_service.list_history(db, ticket_id=ticket_id, tenant=tenant)
     return [ticket_service.serialize_history(h) for h in history]
+
+
+@router.get("/{ticket_id}/attachments", response_model=list[AttachmentResponse])
+def list_attachments(
+    ticket_id: uuid.UUID,
+    tenant: TenantScope = Depends(get_tenant_scope),
+    db: Session = Depends(get_db),
+) -> list[AttachmentResponse]:
+    """List attachment metadata for a tenant-authorized ticket."""
+    items = attachment_service.list_attachments(
+        db, ticket_id=ticket_id, tenant=tenant
+    )
+    return [AttachmentResponse.model_validate(item) for item in items]
+
+
+@router.post(
+    "/{ticket_id}/attachments",
+    response_model=AttachmentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_attachment(
+    ticket_id: uuid.UUID,
+    file: UploadFile = File(...),
+    tenant: TenantScope = Depends(get_tenant_scope),
+    db: Session = Depends(get_db),
+) -> AttachmentResponse:
+    """Validate and store a ticket attachment securely."""
+    attachment = await attachment_service.upload_attachment(
+        db, ticket_id=ticket_id, upload=file, tenant=tenant
+    )
+    return AttachmentResponse.model_validate(attachment)
+
+
+@router.get("/{ticket_id}/attachments/{attachment_id}/download")
+def download_attachment(
+    ticket_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    tenant: TenantScope = Depends(get_tenant_scope),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    """Authenticated attachment download with safe Content-Disposition and nosniff headers."""
+    attachment, file_path = attachment_service.get_attachment_for_download(
+        db,
+        ticket_id=ticket_id,
+        attachment_id=attachment_id,
+        tenant=tenant,
+    )
+    safe_name = attachment_service.safe_download_filename(attachment.original_filename)
+    return FileResponse(
+        path=file_path,
+        media_type=attachment.content_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )
