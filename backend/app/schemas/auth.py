@@ -1,12 +1,10 @@
 from datetime import datetime
-import re
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.enums import UserRole
-
-EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+from app.schemas.common import validate_and_normalize_email
 
 
 class LoginRequest(BaseModel):
@@ -19,11 +17,8 @@ class LoginRequest(BaseModel):
 
     @field_validator("email")
     @classmethod
-    def validate_and_normalize_email(cls, value: str) -> str:
-        normalized = value.strip().lower()
-        if not EMAIL_REGEX.match(normalized):
-            raise ValueError("Invalid email address format.")
-        return normalized
+    def check_email(cls, value: str) -> str:
+        return validate_and_normalize_email(value)
 
 
 class UserProfileResponse(BaseModel):

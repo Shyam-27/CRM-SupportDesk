@@ -1,4 +1,5 @@
-import axios from "axios";
+import axios, { AxiosError, type InternalAxiosRequestConfig } from "axios";
+import type { AuthTokenResponse, LoginPayload, UserProfile } from "../types/auth";
 import type { HealthResponse } from "../types/health";
 
 export const API_BASE_URL =
@@ -6,6 +7,7 @@ export const API_BASE_URL =
 
 // Access token lives strictly in JS module memory (never localStorage or sessionStorage).
 let inMemoryAccessToken: string | null = null;
+let refreshPromise: Promise<AuthTokenResponse> | null = null;
 
 export function setAccessToken(token: string | null): void {
   inMemoryAccessToken = token;
@@ -31,7 +33,70 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
+interface RetryableRequestConfig extends InternalAxiosRequestConfig {
+  _retry?: boolean;
+}
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError) => {
+    const originalRequest = error.config as RetryableRequestConfig | undefined;
+    const url = originalRequest?.url ?? "";
+
+    if (
+      error.response?.status === 401 &&
+      originalRequest &&
+      !originalRequest._retry &&
+      !url.includes("/auth/login") &&
+      !url.includes("/auth/refresh") &&
+      !url.includes("/auth/logout")
+    ) {
+      originalRequest._retry = true;
+      try {
+        if (!refreshPromise) {
+          refreshPromise = refreshSession().finally(() => {
+            refreshPromise = null;
+          });
+        }
+        const refreshed = await refreshPromise;
+        setAccessToken(refreshed.access_token);
+        originalRequest.headers.Authorization = `Bearer ${refreshed.access_token}`;
+        return apiClient(originalRequest);
+      } catch {
+        setAccessToken(null);
+      }
+    }
+
+    return Promise.reject(error);
+  }
+);
+
 export async function fetchHealth(): Promise<HealthResponse> {
   const response = await apiClient.get<HealthResponse>("/health");
+  return response.data;
+}
+
+export async function loginRequest(payload: LoginPayload): Promise<AuthTokenResponse> {
+  const response = await apiClient.post<AuthTokenResponse>("/auth/login", payload);
+  setAccessToken(response.data.access_token);
+  return response.data;
+}
+
+export async function refreshSession(): Promise<AuthTokenResponse> {
+  const response = await apiClient.post<AuthTokenResponse>("/auth/refresh");
+  setAccessToken(response.data.access_token);
+  return response.data;
+}
+
+export async function logoutRequest(): Promise<void> {
+  try {
+    await apiClient.post("/auth/logout");
+  } finally {
+    setAccessToken(null);
+  }
+}
+
+export async function fetchCurrentUser(): Promise<UserProfile> {
+  const response = await apiClient.get<UserProfile>("/auth/me");
   return response.data;
 }
