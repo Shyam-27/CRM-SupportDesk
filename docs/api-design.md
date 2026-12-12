@@ -58,8 +58,8 @@
 | :--- | :--- | :--- | :--- |
 | `GET` | `/companies` | `agent`, `team_lead`, `admin` | Search & paginate companies (`q`, `is_active`) |
 | `GET` | `/companies/{company_id}` | `customer` (own only), `agent`, `team_lead`, `admin` | View company details |
-| `POST` | `/companies` | `agent`, `team_lead`, `admin` | Create company |
-| `PATCH` | `/companies/{company_id}` | `team_lead`, `admin` | Update company details |
+| `POST` | `/companies` | `admin` | Create company |
+| `PATCH` | `/companies/{company_id}` | `admin` | Update company details |
 
 ### 2.5 Contacts (`/contacts`)
 | Method | Path | Roles | Description |
@@ -71,7 +71,7 @@
 | `PATCH` | `/contacts/{contact_id}` | `agent`, `team_lead`, `admin` | Update contact |
 
 ### 2.6 Tickets (`/tickets`)
-All `/tickets/*` endpoints enforce strict server-side tenant isolation (`company_id == current_user.company_id` for `customer` role, returning `403 Forbidden` on manipulated or cross-company IDs) and valid status transition checks (`new → open | in_progress`, `open → in_progress | waiting_on_customer | resolved`, `in_progress → open | waiting_on_customer | resolved`, `waiting_on_customer → open | in_progress | resolved`, `resolved → closed | open (<= 7d)`, `closed → terminal`).
+All `/tickets/*` endpoints enforce strict server-side tenant isolation (`company_id == current_user.company_id` for `customer` role: direct lookups with another company's `ticket_id` return `404 Not Found` to avoid disclosing record existence, while cross-company `company_id` payload/query manipulation or unauthorized actions return `403 Forbidden`) and valid status transition checks (`new → open | in_progress`, `open → in_progress | waiting_on_customer | resolved`, `in_progress → open | waiting_on_customer | resolved`, `waiting_on_customer → open | in_progress | resolved`, `resolved → closed | open (<= 7d)`, `closed → terminal`).
 
 | Method | Path | Roles | Description |
 | :--- | :--- | :--- | :--- |

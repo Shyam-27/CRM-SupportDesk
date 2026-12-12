@@ -63,7 +63,7 @@
 
 ### Day 7 — Comprehensive Verification, Testing, Docker Polish & Documentation
 - Implement and pass all **8 mandatory backend test scenarios** in Pytest:
-  1. **Cross-company ticket access**: Customer from Company A attempting to read/modify Company B tickets, comments, attachments, or contacts returns `403 Forbidden`.
+  1. **Cross-company ticket access**: Customer from Company A attempting to read/modify Company B tickets, comments, attachments, or contacts returns `404 Not Found` (preventing ID enumeration/existence disclosure) or `403 Forbidden` when manipulating `company_id` parameters.
   2. **Internal note visibility**: Customers receive `403` when creating `is_internal=true` comments and never see internal notes in ticket/comment responses.
   3. **Concurrent ticket assignments**: Simultaneous assignment/round-robin requests preserve `uq_active_ticket_assignment`, prevent double-assignment, and never assign inactive or unavailable agents.
   4. **SLA pause and resume**: Multiple `waiting_on_customer` pause/resume cycles accumulate `total_paused_seconds`, extend deadlines accurately, and prevent false breaches while paused.

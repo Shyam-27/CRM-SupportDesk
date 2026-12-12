@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta, timezone
 import logging
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -456,6 +456,13 @@ def seed_database(db: Session, demo_password: str | None = None) -> dict[str, in
         .on_conflict_do_nothing(index_elements=["idempotency_key"])
     )
     db.execute(stmt)
+    db.execute(
+        text(
+            "SELECT setval('ticket_number_seq', GREATEST("
+            "COALESCE((SELECT MAX(CAST(SUBSTRING(ticket_number FROM 5) AS INTEGER)) "
+            "FROM tickets WHERE ticket_number ~ '^TCK-[0-9]+$'), 0), 1))"
+        )
+    )
     db.commit()
 
     return {
