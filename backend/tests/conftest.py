@@ -1,9 +1,15 @@
+from pathlib import Path
 import os
 
+from dotenv import load_dotenv
 import pytest
 from fastapi.testclient import TestClient
 
-# Provide deterministic test-only environment variables before importing app
+# Load root .env if present (safe no-op if already injected by container/CI)
+ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
+if ROOT_ENV.exists():
+    load_dotenv(ROOT_ENV, override=False)
+
 os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("JWT_SECRET_KEY", "test-only-secret-key-at-least-32-chars")
 os.environ.setdefault(
