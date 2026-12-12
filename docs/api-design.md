@@ -108,11 +108,12 @@ All `/tickets/*` endpoints enforce strict server-side tenant isolation (`company
 ### 2.9 Analytics & Dashboards (`/analytics`)
 | Method | Path | Roles | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/analytics/dashboard` | All (scoped by role) | Server-computed metrics: open tickets by status/priority, SLA compliance %, avg resolution time, per-agent workload (staff only), recent activity |
+| `GET` | `/analytics/dashboard` | All (scoped by role) | SQL-aggregated metrics (`?company_id=` for staff, `?trend_days=7..30`): total/open/resolved/closed counts, avg resolution hours, SLA compliance %, first-response & resolution breaches, status/priority/category breakdowns, 14-day trend series, role-scoped `agent_workload` (omitted for customers; self-scoped for agents), and 5 recent tickets |
 
 ### 2.10 AI Assistant (`/ai`)
 | Method | Path | Roles | Description |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/ai/tickets/{ticket_id}/analyze` | `agent`, `team_lead`, `admin` | Run classification, priority suggestion, sentiment analysis, and reply draft (uses real LLM if configured, else deterministic fallback; excludes internal notes & foreign-company data) |
-| `GET` | `/ai/tickets/{ticket_id}/analyses` | `agent`, `team_lead`, `admin` | Retrieve latest AI suggestions & metadata (`provider_used`, `is_fallback`) |
-| `POST` | `/ai/tickets/{ticket_id}/suggest-reply` | `agent`, `team_lead`, `admin` | Generate/regenerate editable draft reply |
+| `POST` | `/ai/predict` | Any Authenticated | Stateless advisory triage prediction (`suggested_category`, `suggested_priority`, `sentiment`, `is_urgent_flagged`, `provider_used`, `is_fallback`) from unsaved draft `{title, description}` during ticket creation |
+| `POST` | `/ai/tickets/{ticket_id}/analyze` | `agent`, `team_lead`, `admin` | Run classification, priority prediction, sentiment analysis, urgent flagging, and editable draft reply using only public comments and same-company resolved tickets; persists record to `ai_analyses` (`403` for customers) |
+| `GET` | `/ai/tickets/{ticket_id}/analyses` | `agent`, `team_lead`, `admin` | Retrieve persisted AI analyses for a ticket (`provider_used`, `model_name`, `is_fallback`, `sentiment`, `suggested_reply`) (`403` for customers) |
+| `POST` | `/ai/tickets/{ticket_id}/suggest-reply` | `agent`, `team_lead`, `admin` | Generate/regenerate editable draft reply with optional `{tone, instructions}`; persists record to `ai_analyses` and never auto-sends replies (`403` for customers) |

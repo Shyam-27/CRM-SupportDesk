@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
-  Building2,
   CheckCircle2,
   Clock,
   Inbox,
@@ -15,6 +14,9 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -23,65 +25,41 @@ import {
 import { StatCard } from "../components/StatCard";
 import { TicketTable } from "../components/TicketTable";
 import { useAuth } from "../context/AuthContext";
+import { getDashboardAnalytics } from "../services/ai";
 import { extractApiError } from "../services/api";
-import {
-  listCompanies,
-  listSlaBreaches,
-  listSlaPolicies,
-  listUsers,
-} from "../services/crm";
-import { listTickets } from "../services/tickets";
-import type { UserProfile } from "../types/auth";
-import type { Company, SLAPolicy, TicketSLAStatus } from "../types/crm";
-import type { TicketPriority, TicketStatus, TicketSummary } from "../types/ticket";
+import type { AnalyticsDashboardResponse } from "../types/ai";
+import type { TicketCategory, TicketPriority, TicketStatus } from "../types/ticket";
 
-const STATUS_ORDER: { key: TicketStatus; label: string }[] = [
-  { key: "new", label: "New" },
-  { key: "open", label: "Open" },
-  { key: "in_progress", label: "In Progress" },
-  { key: "waiting_on_customer", label: "Waiting" },
-  { key: "resolved", label: "Resolved" },
-  { key: "closed", label: "Closed" },
-];
+const STATUS_LABELS: Record<TicketStatus, string> = {
+  new: "New",
+  open: "Open",
+  in_progress: "In Progress",
+  waiting_on_customer: "Waiting",
+  resolved: "Resolved",
+  closed: "Closed",
+};
 
-const PRIORITY_ORDER: { key: TicketPriority; label: string }[] = [
-  { key: "urgent", label: "Urgent" },
-  { key: "high", label: "High" },
-  { key: "medium", label: "Medium" },
-  { key: "low", label: "Low" },
-];
+const PRIORITY_LABELS: Record<TicketPriority, string> = {
+  urgent: "Urgent",
+  high: "High",
+  medium: "Medium",
+  low: "Low",
+};
 
-function formatDurationHours(tickets: TicketSummary[]): string {
-  const resolved = tickets.filter((t) => t.resolved_at);
-  if (resolved.length === 0) return "—";
-  const totalHours = resolved.reduce((acc, t) => {
-    const start = new Date(t.created_at).getTime();
-    const end = new Date(t.resolved_at!).getTime();
-    return acc + Math.max(0, end - start) / 3_600_000;
-  }, 0);
-  return `${(totalHours / resolved.length).toFixed(1)}h`;
-}
-
-function computeCompliancePercent(tickets: TicketSummary[]): string {
-  const withSla = tickets.filter((t) => t.sla_tracking);
-  if (withSla.length === 0) return "100%";
-  const compliant = withSla.filter(
-    (t) =>
-      !t.sla_tracking!.first_response_breached &&
-      !t.sla_tracking!.resolution_breached
-  ).length;
-  return `${Math.round((compliant / withSla.length) * 100)}%`;
-}
+const CATEGORY_LABELS: Record<TicketCategory, string> = {
+  billing: "Billing",
+  technical: "Technical",
+  account: "Account",
+  bug: "Bug",
+  feature_request: "Feature Request",
+  general: "General",
+};
 
 export function DashboardPage() {
   const { user } = useAuth();
-  const [tickets, setTickets] = useState<TicketSummary[]>([]);
-  const [totalTickets, setTotalTickets] = useState(0);
-  const [breaches, setBreaches] = useState<TicketSLAStatus[]>([]);
-  const [totalBreaches, setTotalBreaches] = useState(0);
-  const [staffUsers, setStaffUsers] = useState<UserProfile[]>([]);
-  const [companies, setCompanies] = useState<Company[]>([]);
-  const [policies, setPolicies] = useState<SLAPolicy[]>([]);
+  const [analytics, setAnalytics] = useState<AnalyticsDashboardResponse | null>(
+    null
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,49 +70,12 @@ export function DashboardPage() {
       setLoading(true);
       setError(null);
       try {
-        const ticketPromise = listTickets({ limit: 200 });
-        const staffPromise =
-          user.role !== "customer"
-            ? listUsers({ limit: 200 })
-            : Promise.resolve(null);
-        const breachPromise =
-          user.role === "team_lead" || user.role === "admin"
-            ? listSlaBreaches({ limit: 100 })
-            : Promise.resolve(null);
-        const companyPromise =
-          user.role === "admin"
-            ? listCompanies({ limit: 200 })
-            : Promise.resolve(null);
-        const policyPromise =
-          user.role === "admin" ? listSlaPolicies() : Promise.resolve(null);
-
-        const [
-          ticketRes,
-          staffRes,
-          breachRes,
-          companyRes,
-          policyRes,
-        ] = await Promise.all([
-          ticketPromise,
-          staffPromise,
-          breachPromise,
-          companyPromise,
-          policyPromise,
-        ]);
-
+        const data = await getDashboardAnalytics({ trend_days: 14 });
         if (!active) return;
-        setTickets(ticketRes.items);
-        setTotalTickets(ticketRes.total);
-        if (staffRes) setStaffUsers(staffRes.items);
-        if (breachRes) {
-          setBreaches(breachRes.items);
-          setTotalBreaches(breachRes.total);
-        }
-        if (companyRes) setCompanies(companyRes.items);
-        if (policyRes) setPolicies(policyRes);
+        setAnalytics(data);
       } catch (err) {
         if (!active) return;
-        setError(extractApiError(err, "Failed to load dashboard data.").message);
+        setError(extractApiError(err, "Failed to load dashboard analytics.").message);
       } finally {
         if (active) setLoading(false);
       }
@@ -145,66 +86,53 @@ export function DashboardPage() {
     };
   }, [user]);
 
-  const openTickets = useMemo(
-    () =>
-      tickets.filter((t) => t.status !== "resolved" && t.status !== "closed"),
-    [tickets]
-  );
-
   const statusChartData = useMemo(
     () =>
-      STATUS_ORDER.map((s) => ({
-        name: s.label,
-        count: tickets.filter((t) => t.status === s.key).length,
+      (analytics?.tickets_by_status ?? []).map((item) => ({
+        name: STATUS_LABELS[item.status],
+        count: item.count,
       })),
-    [tickets]
+    [analytics]
   );
 
   const priorityChartData = useMemo(
     () =>
-      PRIORITY_ORDER.map((p) => ({
-        name: p.label,
-        count: openTickets.filter((t) => t.priority === p.key).length,
+      (analytics?.tickets_by_priority ?? []).map((item) => ({
+        name: PRIORITY_LABELS[item.priority],
+        open: item.open_count,
+        total: item.count,
       })),
-    [openTickets]
+    [analytics]
   );
 
-  const agentWorkload = useMemo(() => {
-    const agents = staffUsers.filter(
-      (u) => u.role === "agent" || u.role === "team_lead"
-    );
-    return agents.map((agent) => {
-      const assignedOpen = openTickets.filter(
-        (t) => t.assigned_to_id === agent.id
-      );
-      const breachedOpen = assignedOpen.filter(
-        (t) =>
-          t.sla_tracking?.first_response_breached ||
-          t.sla_tracking?.resolution_breached
-      );
-      return {
-        agent,
-        openCount: assignedOpen.length,
-        breachedCount: breachedOpen.length,
-      };
-    });
-  }, [openTickets, staffUsers]);
+  const categoryChartData = useMemo(
+    () =>
+      (analytics?.tickets_by_category ?? []).map((item) => ({
+        name: CATEGORY_LABELS[item.category],
+        count: item.count,
+      })),
+    [analytics]
+  );
+
+  const trendChartData = useMemo(
+    () =>
+      (analytics?.ticket_trends ?? []).map((pt) => ({
+        date: pt.date.slice(5),
+        Created: pt.created_count,
+        Resolved: pt.resolved_count,
+      })),
+    [analytics]
+  );
 
   if (!user) return null;
 
-  const myAssignedTickets = tickets.filter((t) => t.assigned_to_id === user.id);
-  const unassignedOpenTickets = openTickets.filter((t) => !t.assigned_to_id);
-  const myBreachedCount = myAssignedTickets.filter(
-    (t) =>
-      t.sla_tracking?.first_response_breached ||
-      t.sla_tracking?.resolution_breached
-  ).length;
-  const waitingCount = tickets.filter(
-    (t) => t.status === "waiting_on_customer"
-  ).length;
-  const resolvedCount = tickets.filter(
-    (t) => t.status === "resolved" || t.status === "closed"
-  ).length;
+  const avgHoursLabel =
+    analytics?.avg_resolution_hours != null
+      ? `${analytics.avg_resolution_hours.toFixed(1)}h`
+      : "—";
+  const totalBreaches =
+    (analytics?.first_response_breaches ?? 0) +
+    (analytics?.resolution_breaches ?? 0);
 
   return (
     <div className="space-y-6">
@@ -218,9 +146,11 @@ export function DashboardPage() {
           </h1>
           <p className="text-sm text-slate-600 mt-1">
             Welcome back, {user.full_name}.{" "}
-            {totalTickets > tickets.length
-              ? `Showing metrics across the latest ${tickets.length} of ${totalTickets} tickets.`
-              : `Live view across ${totalTickets} accessible ticket${totalTickets === 1 ? "" : "s"}.`}
+            {analytics
+              ? `Real-time metrics across ${analytics.total_tickets} scoped ticket${
+                  analytics.total_tickets === 1 ? "" : "s"
+                }.`
+              : "Loading live operational metrics..."}
           </p>
         </div>
 
@@ -238,7 +168,7 @@ export function DashboardPage() {
               className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               <Inbox className="h-4 w-4" aria-hidden="true" />
-              <span>Unassigned ({unassignedOpenTickets.length})</span>
+              <span>Unassigned Queue</span>
             </Link>
           )}
           {(user.role === "team_lead" || user.role === "admin") && (
@@ -281,213 +211,182 @@ export function DashboardPage() {
           ))}
         </div>
       ) : (
-        <>
-          {/* Role-specific KPI row */}
-          {user.role === "customer" && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <StatCard
-                title="Active Tickets"
-                value={openTickets.length}
-                subtitle={`${totalTickets} total company tickets`}
-                icon={TicketIcon}
-                tone="blue"
-              />
-              <StatCard
-                title="Waiting on Your Reply"
-                value={waitingCount}
-                subtitle="SLA timer paused while waiting"
-                icon={Clock}
-                tone="amber"
-              />
-              <StatCard
-                title="Resolved / Closed"
-                value={resolvedCount}
-                subtitle="Reopenable within 7 days of resolution"
-                icon={CheckCircle2}
-                tone="emerald"
-              />
-              <StatCard
-                title="SLA Compliance"
-                value={computeCompliancePercent(tickets)}
-                subtitle="On-time response & resolution rate"
-                icon={ShieldAlert}
-                tone="slate"
-              />
-            </div>
-          )}
-
-          {user.role === "agent" && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <StatCard
-                title="Assigned to Me"
-                value={
-                  myAssignedTickets.filter(
-                    (t) => t.status !== "resolved" && t.status !== "closed"
-                  ).length
-                }
-                subtitle={`${myAssignedTickets.length} total assigned`}
-                icon={TicketIcon}
-                tone="blue"
-              />
-              <StatCard
-                title="Unassigned Queue"
-                value={unassignedOpenTickets.length}
-                subtitle="Ready to claim"
-                icon={Inbox}
-                tone="amber"
-              />
-              <StatCard
-                title="My Breached SLAs"
-                value={myBreachedCount}
-                subtitle="Needs immediate attention"
-                icon={AlertTriangle}
-                tone={myBreachedCount > 0 ? "rose" : "emerald"}
-              />
-              <StatCard
-                title="Avg Resolution Time"
-                value={formatDurationHours(tickets)}
-                subtitle={`SLA compliance ${computeCompliancePercent(tickets)}`}
-                icon={Clock}
-                tone="slate"
-              />
-            </div>
-          )}
-
-          {user.role === "team_lead" && (
+        analytics && (
+          <>
+            {/* Top-level KPI Summary Row */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <StatCard
                 title="Open Tickets"
-                value={openTickets.length}
-                subtitle={`${unassignedOpenTickets.length} unassigned`}
+                value={analytics.open_tickets}
+                subtitle={`${analytics.total_tickets} total tickets`}
                 icon={TicketIcon}
                 tone="blue"
               />
               <StatCard
-                title="SLA Breaches"
-                value={totalBreaches}
-                subtitle="First-response or resolution overdue"
-                icon={ShieldAlert}
-                tone={totalBreaches > 0 ? "rose" : "emerald"}
+                title="SLA Compliance"
+                value={`${analytics.sla_compliance_percentage.toFixed(1)}%`}
+                subtitle={`${analytics.first_response_breaches} 1st-resp • ${analytics.resolution_breaches} res breaches`}
+                icon={
+                  totalBreaches > 0 ? AlertTriangle : CheckCircle2
+                }
+                tone={totalBreaches > 0 ? "amber" : "emerald"}
               />
               <StatCard
-                title="SLA Compliance"
-                value={computeCompliancePercent(tickets)}
-                subtitle={`Avg resolution ${formatDurationHours(tickets)}`}
+                title="Resolved & Closed"
+                value={analytics.resolved_tickets + analytics.closed_tickets}
+                subtitle={`${analytics.resolved_tickets} resolved • ${analytics.closed_tickets} closed`}
                 icon={CheckCircle2}
                 tone="emerald"
               />
               <StatCard
-                title="Available Agents"
-                value={
-                  staffUsers.filter(
-                    (u) => u.role === "agent" && u.is_active && u.is_available
-                  ).length
-                }
-                subtitle={`of ${staffUsers.filter((u) => u.role === "agent").length} total agents`}
-                icon={Users}
+                title="Avg Resolution Time"
+                value={avgHoursLabel}
+                subtitle="Calendar UTC resolution average"
+                icon={Clock}
                 tone="slate"
               />
             </div>
-          )}
 
-          {user.role === "admin" && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <StatCard
-                title="Total Tickets"
-                value={totalTickets}
-                subtitle={`${openTickets.length} currently open`}
-                icon={TicketIcon}
-                tone="blue"
-              />
-              <StatCard
-                title="Active Companies"
-                value={companies.filter((c) => c.is_active).length}
-                subtitle={`${companies.length} total tenant accounts`}
-                icon={Building2}
-                tone="emerald"
-              />
-              <StatCard
-                title="Active Users"
-                value={staffUsers.filter((u) => u.is_active).length}
-                subtitle={`${staffUsers.length} total accounts`}
-                icon={Users}
-                tone="slate"
-              />
-              <StatCard
-                title="SLA Breaches"
-                value={totalBreaches}
-                subtitle={`${policies.filter((p) => p.is_active).length} active SLA policies`}
-                icon={ShieldAlert}
-                tone={totalBreaches > 0 ? "rose" : "emerald"}
-              />
-            </div>
-          )}
-
-          {/* Charts */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h2 className="text-base font-semibold text-slate-900">
-                Tickets by Status
-              </h2>
-              <p className="text-xs text-slate-500 mb-4">
-                Distribution across workflow stages
-              </p>
-              <div className="h-56 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={statusChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="name" tick={{ fontSize: 12 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                    <Tooltip />
-                    <Bar dataKey="count" fill="#2563eb" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </section>
-
-            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h2 className="text-base font-semibold text-slate-900">
-                Open Tickets by Priority
-              </h2>
-              <p className="text-xs text-slate-500 mb-4">
-                Active unresolved tickets grouped by SLA priority
-              </p>
-              <div className="h-56 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={priorityChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="name" tick={{ fontSize: 12 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                    <Tooltip />
-                    <Bar dataKey="count" fill="#0284c7" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </section>
-          </div>
-
-          {/* Team Workload & Breaches for Team Lead / Admin */}
-          {(user.role === "team_lead" || user.role === "admin") && (
+            {/* Primary Charts */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h2 className="text-base font-semibold text-slate-900">
+                  Tickets by Status
+                </h2>
+                <p className="text-xs text-slate-500 mb-4">
+                  Workflow stage breakdown
+                </p>
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={statusChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="name" tick={{ fontSize: 12 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                      <Tooltip />
+                      <Bar dataKey="count" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </section>
+
+              <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h2 className="text-base font-semibold text-slate-900">
+                  Tickets by Priority
+                </h2>
+                <p className="text-xs text-slate-500 mb-4">
+                  Open vs total tickets grouped by SLA priority
+                </p>
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={priorityChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="name" tick={{ fontSize: 12 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                      <Tooltip />
+                      <Legend />
+                      <Bar
+                        dataKey="open"
+                        name="Open"
+                        fill="#0284c7"
+                        radius={[4, 4, 0, 0]}
+                      />
+                      <Bar
+                        dataKey="total"
+                        name="Total"
+                        fill="#94a3b8"
+                        radius={[4, 4, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </section>
+            </div>
+
+            {/* Category Breakdown & 14-Day Trend */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h2 className="text-base font-semibold text-slate-900">
+                  Tickets by Category
+                </h2>
+                <p className="text-xs text-slate-500 mb-4">
+                  Distribution across support domains
+                </p>
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={categoryChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                      <Tooltip />
+                      <Bar dataKey="count" fill="#0d9488" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </section>
+
+              <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h2 className="text-base font-semibold text-slate-900">
+                  14-Day Ticket Trend
+                </h2>
+                <p className="text-xs text-slate-500 mb-4">
+                  Daily created vs resolved ticket volume
+                </p>
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={trendChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                      <Tooltip />
+                      <Legend />
+                      <Line
+                        type="monotone"
+                        dataKey="Created"
+                        stroke="#2563eb"
+                        strokeWidth={2}
+                        dot={false}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="Resolved"
+                        stroke="#059669"
+                        strokeWidth={2}
+                        dot={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </section>
+            </div>
+
+            {/* Staff Agent Workload (hidden for customers) */}
+            {user.role !== "customer" && (
               <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center justify-between mb-3">
                   <div>
                     <h2 className="text-base font-semibold text-slate-900">
-                      Team Workload
+                      {user.role === "agent"
+                        ? "My Workload Summary"
+                        : "Team Workload"}
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Active open assignments and availability
+                      Open assignments, resolutions, and SLA breaches
                     </p>
                   </div>
-                  <Link
-                    to="/tickets?queue=unassigned"
-                    className="text-xs font-medium text-blue-600 hover:underline"
-                  >
-                    Assign Unassigned ({unassignedOpenTickets.length})
-                  </Link>
+                  {(user.role === "team_lead" || user.role === "admin") && (
+                    <Link
+                      to="/tickets?queue=unassigned"
+                      className="text-xs font-medium text-blue-600 hover:underline"
+                    >
+                      Review Unassigned Queue
+                    </Link>
+                  )}
                 </div>
-                {agentWorkload.length === 0 ? (
-                  <p className="text-sm text-slate-500">No support staff found.</p>
+
+                {analytics.agent_workload.length === 0 ? (
+                  <p className="text-sm text-slate-500">
+                    No support staff workload records found.
+                  </p>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="min-w-full divide-y divide-slate-200 text-sm">
@@ -495,48 +394,52 @@ export function DashboardPage() {
                         <tr className="text-left text-xs uppercase text-slate-500">
                           <th className="py-2 pr-3">Staff Member</th>
                           <th className="py-2 pr-3">Availability</th>
-                          <th className="py-2 pr-3">Open Assigned</th>
+                          <th className="py-2 pr-3">Open</th>
+                          <th className="py-2 pr-3">Resolved</th>
                           <th className="py-2">SLA Breached</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {agentWorkload.map(({ agent, openCount, breachedCount }) => (
-                          <tr key={agent.id}>
+                        {analytics.agent_workload.map((item) => (
+                          <tr key={item.user_id}>
                             <td className="py-2.5 pr-3">
                               <p className="font-medium text-slate-900">
-                                {agent.full_name}
+                                {item.full_name}
                               </p>
                               <p className="text-xs text-slate-500 capitalize">
-                                {agent.role.replace("_", " ")}
+                                {item.role.replace("_", " ")}
                               </p>
                             </td>
                             <td className="py-2.5 pr-3">
                               <span
                                 className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-                                  agent.is_active && agent.is_available
+                                  item.is_active && item.is_available
                                     ? "bg-emerald-50 text-emerald-700"
                                     : "bg-slate-100 text-slate-600"
                                 }`}
                               >
-                                {!agent.is_active
+                                {!item.is_active
                                   ? "Inactive"
-                                  : agent.is_available
+                                  : item.is_available
                                     ? "Available"
                                     : "Unavailable"}
                               </span>
                             </td>
                             <td className="py-2.5 pr-3 font-semibold text-slate-800">
-                              {openCount}
+                              {item.open_tickets}
+                            </td>
+                            <td className="py-2.5 pr-3 text-emerald-700 font-medium">
+                              {item.resolved_tickets}
                             </td>
                             <td className="py-2.5">
                               <span
                                 className={
-                                  breachedCount > 0
+                                  item.breached_tickets > 0
                                     ? "font-semibold text-rose-700"
                                     : "text-slate-600"
                                 }
                               >
-                                {breachedCount}
+                                {item.breached_tickets}
                               </span>
                             </td>
                           </tr>
@@ -546,97 +449,29 @@ export function DashboardPage() {
                   </div>
                 )}
               </section>
+            )}
 
-              <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <div className="flex items-center justify-between mb-3">
-                  <div>
-                    <h2 className="text-base font-semibold text-slate-900">
-                      Recent SLA Breaches
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Escalated overdue response or resolution deadlines
-                    </p>
-                  </div>
-                  <Link
-                    to="/sla-breaches"
-                    className="text-xs font-medium text-blue-600 hover:underline"
-                  >
-                    View all
-                  </Link>
-                </div>
-                {breaches.length === 0 ? (
-                  <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
-                    No breached SLA tracking records right now.
-                  </p>
-                ) : (
-                  <ul className="divide-y divide-slate-100 text-sm">
-                    {breaches.slice(0, 5).map((item) => (
-                      <li
-                        key={item.ticket_id}
-                        className="py-2.5 flex items-center justify-between gap-3"
-                      >
-                        <div>
-                          <Link
-                            to={`/tickets/${item.ticket_id}`}
-                            className="font-semibold text-blue-700 hover:underline"
-                          >
-                            {item.ticket_number}
-                          </Link>
-                          <p className="text-xs text-slate-500">
-                            Policy: {item.policy_name} • Priority:{" "}
-                            <span className="capitalize">{item.priority}</span>
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {item.first_response_breached && (
-                            <span className="rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-xs font-medium text-rose-700">
-                              1st Response
-                            </span>
-                          )}
-                          {item.resolution_breached && (
-                            <span className="rounded-full bg-rose-100 border border-rose-300 px-2 py-0.5 text-xs font-medium text-rose-800">
-                              Resolution
-                            </span>
-                          )}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            </div>
-          )}
-
-          {/* Recent Ticket Activity */}
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-slate-900">
-                {user.role === "agent"
-                  ? "My Assigned & Active Tickets"
-                  : "Recent Ticket Activity"}
-              </h2>
-              <Link
-                to="/tickets"
-                className="text-sm font-medium text-blue-600 hover:underline"
-              >
-                View all tickets
-              </Link>
-            </div>
-            <TicketTable
-              tickets={
-                user.role === "agent"
-                  ? myAssignedTickets.slice(0, 8)
-                  : tickets.slice(0, 8)
-              }
-              showCompany={user.role !== "customer"}
-              emptyMessage={
-                user.role === "agent"
-                  ? "You have no assigned tickets yet. Check the unassigned queue."
-                  : "No tickets found yet."
-              }
-            />
-          </section>
-        </>
+            {/* Recent Activity */}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-semibold text-slate-900">
+                  Recent Ticket Activity
+                </h2>
+                <Link
+                  to="/tickets"
+                  className="text-sm font-medium text-blue-600 hover:underline"
+                >
+                  View all tickets
+                </Link>
+              </div>
+              <TicketTable
+                tickets={analytics.recent_activity}
+                showCompany={user.role !== "customer"}
+                emptyMessage="No recent tickets found."
+              />
+            </section>
+          </>
+        )
       )}
     </div>
   );

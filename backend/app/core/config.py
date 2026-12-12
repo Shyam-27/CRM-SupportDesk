@@ -44,7 +44,8 @@ class Settings(BaseSettings):
 
     AI_PROVIDER: str = "gemini"
     AI_API_KEY: str = ""
-    AI_MODEL: str = "gemini-2.5-flash"
+    AI_MODEL: str = "gemini-4-hydrogen"
+    AI_TIMEOUT_SECONDS: float = 15.0
 
     EMAIL_ENABLED: bool = False
     SMTP_HOST: str = ""

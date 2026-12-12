@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertCircle, ArrowLeft, Paperclip } from "lucide-react";
+import { AlertCircle, ArrowLeft, Paperclip, Sparkles } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { predictTicketDraft } from "../services/ai";
 import { extractApiError } from "../services/api";
 import { listCompanies, listContacts } from "../services/crm";
 import { createTicket, uploadAttachment } from "../services/tickets";
+import type { AIDraftPrediction } from "../types/ai";
 import type { Company, Contact } from "../types/crm";
 import type { TicketCategory, TicketPriority } from "../types/ticket";
 
@@ -30,6 +32,9 @@ export function CreateTicketPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [prediction, setPrediction] = useState<AIDraftPrediction | null>(null);
+  const [predicting, setPredicting] = useState(false);
+  const [predictError, setPredictError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -287,6 +292,91 @@ export function CreateTicketPage() {
             placeholder="Include steps to reproduce, timestamps, or error details..."
             className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
           />
+        </div>
+
+        {/* AI Advisory Triage Suggestion */}
+        <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-blue-600" aria-hidden="true" />
+              <span className="text-sm font-semibold text-slate-900">
+                AI Category &amp; Priority Suggestion
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={predicting || title.trim().length < 3 || description.trim().length < 3}
+              onClick={async () => {
+                setPredicting(true);
+                setPredictError(null);
+                try {
+                  const res = await predictTicketDraft({
+                    title: title.trim(),
+                    description: description.trim(),
+                  });
+                  setPrediction(res);
+                } catch (err) {
+                  setPredictError(
+                    extractApiError(err, "Unable to predict category and priority.").message
+                  );
+                } finally {
+                  setPredicting(false);
+                }
+              }}
+              className="rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+            >
+              {predicting ? "Analyzing..." : "Predict Category & Priority"}
+            </button>
+          </div>
+
+          {predictError && (
+            <p className="text-xs text-rose-700" role="alert">
+              {predictError}
+            </p>
+          )}
+
+          {prediction ? (
+            <div className="space-y-2 text-xs text-slate-700">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-white border border-slate-200 px-2.5 py-0.5 font-medium">
+                  Suggested Category:{" "}
+                  <strong className="capitalize">
+                    {prediction.suggested_category.replace("_", " ")}
+                  </strong>
+                </span>
+                <span className="rounded-full bg-white border border-slate-200 px-2.5 py-0.5 font-medium">
+                  Suggested Priority:{" "}
+                  <strong className="capitalize">{prediction.suggested_priority}</strong>
+                </span>
+                <span className="rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-slate-700">
+                  {prediction.is_fallback
+                    ? "Fallback Rules (No External LLM)"
+                    : `AI (${prediction.model_name ?? prediction.provider_used})`}
+                </span>
+              </div>
+              <p className="text-slate-600">{prediction.reasoning}</p>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategory(prediction.suggested_category);
+                    setPriority(prediction.suggested_priority);
+                  }}
+                  className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  Apply Suggestions
+                </button>
+                <span className="text-[11px] text-slate-500">
+                  Advisory only — you can apply or adjust fields manually above.
+                </span>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-slate-600">
+              Enter a subject and description, then click &ldquo;Predict Category &amp; Priority&rdquo;
+              for an advisory classification suggestion.
+            </p>
+          )}
         </div>
 
         <div>

@@ -254,8 +254,21 @@ CRM/
   - `ProtectedRoute` enforces client-side route guards per role while backend RBAC remains authoritative.
 - **Role-Based Portals & Routes (`App.tsx`, `layouts/AppShell.tsx`)**:
   - `/login` (`LoginPage`): validated sign-in with loading/error states and email-only demo account hint buttons.
-  - `/dashboard` (`DashboardPage`): role-specific KPIs, Recharts bar visualizations (status & priority breakdowns), team workload table (Team Lead/Admin), and recent SLA breaches/activity derived from `/tickets`, `/users`, `/companies`, `/sla/policies`, and `/sla/breaches`.
+  - `/dashboard` (`DashboardPage`): server-computed KPIs, status/priority/category/trend Recharts visualizations, role-scoped workload summary, and recent activity powered by `GET /api/v1/analytics/dashboard`.
   - `/tickets`, `/tickets/new`, `/tickets/:ticketId` (`TicketsPage`, `CreateTicketPage`, `TicketDetailPage`): queue filtering, attachment upload/blob download, `409` optimistic-lock reload prompts, 7-day reopen/close confirmation modals, assignment controls, and staff-only Internal Note composer (completely omitted for `customer`).
   - `/companies` (`CompaniesContactsPage`): customer-scoped company/contact/ticket-history view, staff contact creation/editing, and Admin company creation/editing.
   - `/sla-breaches` (`SLABreachesPage`, Team Lead & Admin), `/admin/users` (`AdminUsersPage`, Admin), `/admin/sla` (`AdminSLAPoliciesPage`, Admin), and `/system` (`FoundationStatusPage`, Admin).
   - Header `NotificationBell` polls/syncs unread notifications from `/notifications`, marks individual items read (`PATCH /notifications/{id}/read`), and marks all read (`POST /notifications/read-all`).
+
+---
+
+## 9. Day 6 AI Architecture & SQL Analytics (Implemented)
+
+- **Modular Provider Design (`backend/app/services/ai/`)**:
+  - `AIProvider` (`base.py`): defines `analyze_ticket`, `suggest_reply`, and `preview_triage` contracts with structured dataclasses.
+  - `GeminiProvider` (`gemini_provider.py`): uses the `google-genai` (v3.9.0) Interactions API (`client.interactions.create`, `store=False`, JSON Schema `response_format`, configurable `AI_TIMEOUT_SECONDS`) defaulting to `gemini-4-hydrogen` (replacing legacy `gemini-2.5-*` per current Gemini SDK guidance).
+  - `RuleBasedFallbackProvider` (`fallback_provider.py`): deterministic keyword/punctuation triage and structured reply generator returning `provider_used="fallback_rules"`, `model_name="deterministic-v1"`, and `is_fallback=True`.
+  - `AIService` (`service.py`): enforces internal-note exclusion (`is_internal=False`) and strictly same-company historical context via `ai_repository.py`, automatically degrades to fallback on missing `AI_API_KEY`, timeouts, or invalid responses without falsely claiming Gemini was used, and persists analyses in `ai_analyses`.
+- **SQL-Aggregated Analytics (`analytics_repository.py`, `analytics_service.py`)**:
+  - Computes counts, average resolution hours, status/priority/category distributions, SLA compliance percentage, breach counts, per-agent workload, and 14-day `DATE_TRUNC` trends directly inside PostgreSQL rather than scanning tickets into Python.
+  - Customers receive strictly `company_id`-scoped metrics with `agent_workload=[]`; Agents receive only their own workload row; Team Leads and Admins receive full team workload and optional `?company_id=` filtering.

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   Download,
   Lock,
@@ -9,6 +10,7 @@ import {
   Paperclip,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   UserCheck,
 } from "lucide-react";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -18,6 +20,11 @@ import {
   TicketStatusBadge,
 } from "../components/StatusBadges";
 import { useAuth } from "../context/AuthContext";
+import {
+  analyzeTicket,
+  listTicketAnalyses,
+  suggestTicketReply,
+} from "../services/ai";
 import { extractApiError } from "../services/api";
 import { listUsers } from "../services/crm";
 import {
@@ -30,6 +37,7 @@ import {
   updateTicket,
   uploadAttachment,
 } from "../services/tickets";
+import type { AIAnalysisItem, SentimentType } from "../types/ai";
 import type { UserProfile } from "../types/auth";
 import type {
   TicketCategory,
@@ -37,6 +45,28 @@ import type {
   TicketPriority,
   TicketStatus,
 } from "../types/ticket";
+
+const SENTIMENT_STYLES: Record<
+  SentimentType,
+  { label: string; classes: string }
+> = {
+  angry: {
+    label: "Angry",
+    classes: "bg-rose-100 text-rose-800 border-rose-300",
+  },
+  frustrated: {
+    label: "Frustrated",
+    classes: "bg-amber-100 text-amber-900 border-amber-300",
+  },
+  neutral: {
+    label: "Neutral",
+    classes: "bg-slate-100 text-slate-700 border-slate-300",
+  },
+  positive: {
+    label: "Positive",
+    classes: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  },
+};
 
 const ALLOWED_NEXT_STATUSES: Record<TicketStatus, TicketStatus[]> = {
   new: ["open", "in_progress"],
@@ -92,6 +122,17 @@ export function TicketDetailPage() {
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
 
+  // Staff AI Assistant state
+  const [latestAnalysis, setLatestAnalysis] = useState<AIAnalysisItem | null>(
+    null
+  );
+  const [aiDraftText, setAiDraftText] = useState("");
+  const [aiTone, setAiTone] = useState<
+    "professional" | "empathetic" | "concise"
+  >("professional");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
   const isCustomer = user?.role === "customer";
   const isLeadOrAdmin = user?.role === "team_lead" || user?.role === "admin";
 
@@ -117,6 +158,28 @@ export function TicketDetailPage() {
   useEffect(() => {
     void loadTicket();
   }, [loadTicket]);
+
+  useEffect(() => {
+    if (!ticketId || !user || isCustomer) return;
+    let active = true;
+    void listTicketAnalyses(ticketId, { limit: 1 })
+      .then((res) => {
+        if (!active || !Array.isArray(res?.items) || res.items.length === 0) {
+          return;
+        }
+        const latest = res.items[0];
+        setLatestAnalysis(latest);
+        if (latest.suggested_reply) {
+          setAiDraftText(latest.suggested_reply);
+        }
+      })
+      .catch(() => {
+        // Keep ticket view clean if prior AI history is unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, [isCustomer, ticketId, user]);
 
   useEffect(() => {
     if (!isLeadOrAdmin) return;
@@ -547,6 +610,197 @@ export function TicketDetailPage() {
               </form>
             )}
           </section>
+
+          {!isCustomer && (
+            <section
+              aria-label="AI Support Assistant"
+              className="rounded-xl border border-blue-200 bg-white p-6 shadow-sm space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide flex items-center gap-2">
+                  <Sparkles
+                    className="h-4 w-4 text-blue-600"
+                    aria-hidden="true"
+                  />
+                  <span>AI Support Assistant (Advisory)</span>
+                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Reply tone"
+                    value={aiTone}
+                    onChange={(e) =>
+                      setAiTone(
+                        e.target.value as
+                          | "professional"
+                          | "empathetic"
+                          | "concise"
+                      )
+                    }
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="professional">Professional Tone</option>
+                    <option value="empathetic">Empathetic Tone</option>
+                    <option value="concise">Concise Tone</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={aiBusy}
+                    onClick={async () => {
+                      setAiBusy(true);
+                      setAiError(null);
+                      try {
+                        const res = await analyzeTicket(ticket.id);
+                        setLatestAnalysis(res);
+                        setAiDraftText(res.suggested_reply ?? "");
+                      } catch (err) {
+                        setAiError(
+                          extractApiError(err, "AI analysis failed.").message
+                        );
+                      } finally {
+                        setAiBusy(false);
+                      }
+                    }}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    {aiBusy ? "Running..." : "Analyze Ticket"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={aiBusy}
+                    onClick={async () => {
+                      setAiBusy(true);
+                      setAiError(null);
+                      try {
+                        const res = await suggestTicketReply(ticket.id, {
+                          tone: aiTone,
+                        });
+                        setLatestAnalysis(res);
+                        setAiDraftText(res.suggested_reply ?? "");
+                      } catch (err) {
+                        setAiError(
+                          extractApiError(
+                            err,
+                            "Reply suggestion failed."
+                          ).message
+                        );
+                      } finally {
+                        setAiBusy(false);
+                      }
+                    }}
+                    className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    {aiBusy ? "Generating..." : "Suggest Reply"}
+                  </button>
+                </div>
+              </div>
+
+              {aiError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800"
+                >
+                  {aiError}
+                </div>
+              )}
+
+              {latestAnalysis ? (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    {latestAnalysis.sentiment && (
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-semibold ${
+                          SENTIMENT_STYLES[latestAnalysis.sentiment].classes
+                        }`}
+                      >
+                        Sentiment:{" "}
+                        {SENTIMENT_STYLES[latestAnalysis.sentiment].label}
+                      </span>
+                    )}
+                    {latestAnalysis.is_urgent_flagged && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-rose-300 bg-rose-100 px-2.5 py-0.5 font-semibold text-rose-900">
+                        <AlertTriangle
+                          className="h-3 w-3"
+                          aria-hidden="true"
+                        />
+                        <span>Urgent / Escalation Flag</span>
+                      </span>
+                    )}
+                    {latestAnalysis.suggested_category && (
+                      <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-medium text-slate-700">
+                        Category:{" "}
+                        <span className="capitalize">
+                          {latestAnalysis.suggested_category.replace("_", " ")}
+                        </span>
+                      </span>
+                    )}
+                    {latestAnalysis.suggested_priority && (
+                      <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-medium text-slate-700">
+                        Priority:{" "}
+                        <span className="capitalize">
+                          {latestAnalysis.suggested_priority}
+                        </span>
+                      </span>
+                    )}
+                    <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-slate-700">
+                      {latestAnalysis.is_fallback
+                        ? `Fallback Rules (${latestAnalysis.provider_used})`
+                        : `Gemini (${latestAnalysis.model_name ?? latestAnalysis.provider_used})`}
+                    </span>
+                    {latestAnalysis.confidence != null && (
+                      <span className="text-slate-500">
+                        Confidence: {Math.round(latestAnalysis.confidence * 100)}%
+                      </span>
+                    )}
+                  </div>
+
+                  {latestAnalysis.reasoning && (
+                    <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                      {latestAnalysis.reasoning}
+                    </p>
+                  )}
+
+                  <div className="space-y-2">
+                    <label
+                      htmlFor="ai-draft-reply"
+                      className="block text-xs font-medium text-slate-700"
+                    >
+                      Editable Suggested Reply (review &amp; edit before sending;
+                      never auto-sent)
+                    </label>
+                    <textarea
+                      id="ai-draft-reply"
+                      rows={5}
+                      value={aiDraftText}
+                      onChange={(e) => setAiDraftText(e.target.value)}
+                      className="block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-600 focus:outline-none"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={!aiDraftText.trim() || ticket.status === "closed"}
+                        onClick={() => {
+                          setIsInternalNote(false);
+                          setCommentBody(aiDraftText);
+                          setActionMessage(
+                            "AI draft copied to the public reply box below. Review and click Send Reply when ready."
+                          );
+                        }}
+                        className="rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+                      >
+                        Use Draft in Public Reply
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-600">
+                  Run &ldquo;Analyze Ticket&rdquo; or &ldquo;Suggest Reply&rdquo; to inspect
+                  sentiment, urgency flags, and draft a response using only
+                  non-internal messages from this company.
+                </p>
+              )}
+            </section>
+          )}
 
           <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
             <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide flex items-center gap-2">

@@ -2,7 +2,7 @@
 
 A multi-company (multi-tenant B2B) Support Ticket Management CRM built with **FastAPI**, **React + TypeScript**, **PostgreSQL**, **Redis + Celery**, and a **modular AI service** with deterministic fallback.
 
-> **Current Status**: Day 1 Foundation & Infrastructure complete. See [implementation-plan.md](docs/implementation-plan.md) for the full 7-day roadmap.
+> **Current Status**: Days 1–6 complete (Database, Auth/RBAC, Tickets/SLA/Attachments/Notifications, Role-Based Frontend Portals, Modular AI & SQL Analytics). See [implementation-plan.md](docs/implementation-plan.md) for Day 7 verification & polish tasks.
 
 ---
 
@@ -57,24 +57,24 @@ A multi-company (multi-tenant B2B) Support Ticket Management CRM built with **Fa
 
 ---
 
-## Running Day 1 Tests Locally
+## Running Tests
 
-### Backend (Pytest via `uv`)
+### Backend (Pytest inside Docker against PostgreSQL & Redis)
 ```bash
-cd backend
-uv sync --python 3.12
-uv run pytest -v
+docker build --target test -t crm-backend-test ./backend
+docker run --rm --network crm_default --env-file .env crm-backend-test
 ```
 
-### Frontend (Vitest)
+### Frontend (Vitest + Production Build)
 ```bash
 cd frontend
 npm.cmd install   # or `npm install` on macOS/Linux
 npm.cmd test
+npm.cmd run build
 ```
 
 ---
 
 ## Environment Variables
 
-See [`.env.example`](.env.example) for the complete list of required variables. Never commit `.env` or real API keys/secrets to Git.
+See [`.env.example`](.env.example) for the complete list of required variables, including optional Gemini AI configuration (`AI_PROVIDER=gemini`, `AI_API_KEY=`, `AI_MODEL=gemini-4-hydrogen`, `AI_TIMEOUT_SECONDS=15.0`). Leave `AI_API_KEY` empty to run in deterministic rule-based fallback mode without paid credentials. Never commit `.env` or real API keys/secrets to Git.

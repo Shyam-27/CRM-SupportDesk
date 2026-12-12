@@ -1,6 +1,8 @@
 from fastapi import APIRouter
 
 from app.api.v1 import (
+    ai,
+    analytics,
     auth,
     companies,
     contacts,
@@ -20,3 +22,5 @@ api_router.include_router(contacts.router)
 api_router.include_router(tickets.router)
 api_router.include_router(sla.router)
 api_router.include_router(notifications.router)
+api_router.include_router(ai.router)
+api_router.include_router(analytics.router)
