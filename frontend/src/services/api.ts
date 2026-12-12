@@ -100,3 +100,33 @@ export async function fetchCurrentUser(): Promise<UserProfile> {
   const response = await apiClient.get<UserProfile>("/auth/me");
   return response.data;
 }
+
+export function extractApiError(
+  error: unknown,
+  fallback = "An unexpected error occurred."
+): { code?: string; message: string; status?: number; details?: Record<string, unknown> } {
+  if (axios.isAxiosError(error)) {
+    const status = error.response?.status;
+    const data = error.response?.data as
+      | { error?: { code?: string; message?: string; details?: unknown } }
+      | undefined;
+    if (data?.error?.message) {
+      return {
+        code: data.error.code,
+        message: data.error.message,
+        status,
+        details:
+          typeof data.error.details === "object" && data.error.details !== null
+            ? (data.error.details as Record<string, unknown>)
+            : undefined,
+      };
+    }
+    if (error.message) {
+      return { message: error.message, status };
+    }
+  }
+  if (error instanceof Error) {
+    return { message: error.message };
+  }
+  return { message: fallback };
+}

@@ -13,6 +13,7 @@ import {
   refreshSession,
   setAccessToken,
 } from "../services/api";
+import { updateMyAvailability } from "../services/crm";
 import type { LoginPayload, UserProfile } from "../types/auth";
 
 export interface AuthContextValue {
@@ -21,6 +22,7 @@ export interface AuthContextValue {
   isLoading: boolean;
   login: (payload: LoginPayload) => Promise<UserProfile>;
   logout: () => Promise<void>;
+  setAvailability: (isAvailable: boolean) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -81,6 +83,11 @@ export function AuthProvider({
     setUser(null);
   }, []);
 
+  const setAvailability = useCallback(async (isAvailable: boolean) => {
+    const updated = await updateMyAvailability(isAvailable);
+    setUser(updated);
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
@@ -88,8 +95,9 @@ export function AuthProvider({
       isLoading,
       login,
       logout,
+      setAvailability,
     }),
-    [user, isLoading, login, logout]
+    [user, isLoading, login, logout, setAvailability]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

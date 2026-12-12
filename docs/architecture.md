@@ -243,3 +243,19 @@ CRM/
   - `celery-worker` and `celery-beat` depend on `postgres`, `redis`, and `backend` (`condition: service_healthy`).
   - `frontend` depends on `backend` (`condition: service_healthy`).
 - **Verification Layers**: Backend unit/integration tests (**Pytest + FastAPI TestClient**), frontend component tests (**Vitest + React Testing Library**), and full-stack browser tests (**Playwright**).
+
+---
+
+## 8. Day 5 Frontend Architecture (Implemented)
+
+- **Authentication & Token Storage (`services/api.ts`, `context/AuthContext.tsx`)**:
+  - Short-lived access JWTs reside strictly in JS module memory (`inMemoryAccessToken`) and are never written to `localStorage` or `sessionStorage`.
+  - Session persistence across reloads runs through `POST /api/v1/auth/refresh` using the `HttpOnly` refresh cookie (`withCredentials: true`).
+  - `ProtectedRoute` enforces client-side route guards per role while backend RBAC remains authoritative.
+- **Role-Based Portals & Routes (`App.tsx`, `layouts/AppShell.tsx`)**:
+  - `/login` (`LoginPage`): validated sign-in with loading/error states and email-only demo account hint buttons.
+  - `/dashboard` (`DashboardPage`): role-specific KPIs, Recharts bar visualizations (status & priority breakdowns), team workload table (Team Lead/Admin), and recent SLA breaches/activity derived from `/tickets`, `/users`, `/companies`, `/sla/policies`, and `/sla/breaches`.
+  - `/tickets`, `/tickets/new`, `/tickets/:ticketId` (`TicketsPage`, `CreateTicketPage`, `TicketDetailPage`): queue filtering, attachment upload/blob download, `409` optimistic-lock reload prompts, 7-day reopen/close confirmation modals, assignment controls, and staff-only Internal Note composer (completely omitted for `customer`).
+  - `/companies` (`CompaniesContactsPage`): customer-scoped company/contact/ticket-history view, staff contact creation/editing, and Admin company creation/editing.
+  - `/sla-breaches` (`SLABreachesPage`, Team Lead & Admin), `/admin/users` (`AdminUsersPage`, Admin), `/admin/sla` (`AdminSLAPoliciesPage`, Admin), and `/system` (`FoundationStatusPage`, Admin).
+  - Header `NotificationBell` polls/syncs unread notifications from `/notifications`, marks individual items read (`PATCH /notifications/{id}/read`), and marks all read (`POST /notifications/read-all`).

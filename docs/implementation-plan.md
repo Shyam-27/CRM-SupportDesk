@@ -47,13 +47,14 @@
 - Implement secure file attachments (allowlist, magic-byte validation, size limit, UUID storage, safe download headers).
 - Build in-app notification endpoints (`/notifications`) and configurable SMTP email service stub/adapter.
 
-### Day 5 — Frontend Role-Specific Experiences & Dashboards
-- Implement Login page, Auth context, Axios JWT interceptors, and protected routes per role.
-- Build shared SaaS layout (blue/white theme, sidebar, notification bell with unread count).
-- Build **Customer Portal**: company ticket list, create ticket + attachments, thread view (no internal notes), reopen within 7 days.
-- Build **Support Agent Workspace**: queue filters, ticket detail with split conversation/internal-note composer, status transitions, availability toggle, optimistic-lock conflict alert.
-- Build **Team Lead Console**: unassigned queue, manual/round-robin assignment controls, SLA breach escalation view, team workload charts.
-- Build **Admin Console**: user & agent management, company/contact directory, SLA policy editor.
+### Day 5 — Frontend Role-Specific Experiences & Dashboards *(Completed)*
+- Implemented `LoginPage`, `AuthContext` (with silent `/auth/refresh` bootstrap), Axios JWT interceptors (`withCredentials: true`, in-memory access token only), and `ProtectedRoute` role guards.
+- Built shared SaaS `AppShell` layout (blue/white theme, role-filtered sidebar, Agent/Team Lead availability toggle, `NotificationBell` connected to `/notifications`).
+- Built **Customer Portal**: `/dashboard` KPIs, `/tickets`, `/tickets/new` with attachments, `/tickets/:ticketId` public thread view (internal notes excluded), 7-day reopen & manual close, and read-only own company/contact history (`/companies`).
+- Built **Support Agent Console**: assigned/unassigned queue views, claim unassigned ticket, split Public Reply vs visually distinct Internal Note composer, workflow transitions with `409` optimistic-lock reload banner, and availability toggle.
+- Built **Team Lead Console**: unassigned queue, manual & round-robin assignment controls, `/sla-breaches` escalation report, team workload table, and Recharts status/priority charts (backed by existing `/tickets`, `/users`, and `/sla/breaches` endpoints until Day 6 `/analytics/dashboard`).
+- Built **Admin Console**: `/admin/users` user/role/availability/active management, `/companies` company & contact CRUD, `/admin/sla` policy editor, and `/system` health view.
+- Added Vitest + React Testing Library coverage across `ProtectedRoute`, `LoginPage`, `RoleNavigation`, `TicketDetailPage` internal-note isolation, `NotificationBell`, and `App` routing (16/16 passing) plus clean TypeScript + Vite production build.
 
 ### Day 6 — Modular AI Service & Analytics Endpoints
 - Implement `app/services/ai/` (`AIProvider` interface, `GeminiProvider`, `RuleBasedFallbackProvider`).

@@ -1,28 +1,106 @@
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { AuthProvider } from "./context/AuthContext";
 import { AppShell } from "./layouts/AppShell";
+import { AdminSLAPoliciesPage } from "./pages/AdminSLAPoliciesPage";
+import { AdminUsersPage } from "./pages/AdminUsersPage";
+import { CompaniesContactsPage } from "./pages/CompaniesContactsPage";
+import { CreateTicketPage } from "./pages/CreateTicketPage";
+import { DashboardPage } from "./pages/DashboardPage";
 import { FoundationStatusPage } from "./pages/FoundationStatusPage";
+import { LoginPage } from "./pages/LoginPage";
+import { SLABreachesPage } from "./pages/SLABreachesPage";
+import { TicketDetailPage } from "./pages/TicketDetailPage";
+import { TicketsPage } from "./pages/TicketsPage";
 
-function PlannedModulePage({ title, day }: { title: string; day: string }) {
+export function AppRoutes() {
   return (
-    <div className="rounded-xl bg-white border border-slate-200 p-6 shadow-sm">
-      <h1 className="text-xl font-bold text-slate-900">{title}</h1>
-      <p className="text-sm text-slate-600 mt-2">
-        Scheduled for {day} according to the approved implementation roadmap.
-      </p>
-    </div>
-  );
-}
-
-function LoginPlaceholderPage() {
-  return (
-    <div className="rounded-xl bg-white border border-slate-200 p-6 shadow-sm max-w-md">
-      <h1 className="text-xl font-bold text-slate-900">Sign In</h1>
-      <p className="text-sm text-slate-600 mt-2">
-        Full role-based login UI and dashboards are scheduled for Day 5.
-      </p>
-    </div>
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route
+        path="/*"
+        element={
+          <AppShell>
+            <Routes>
+              <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              <Route
+                path="/dashboard"
+                element={
+                  <ProtectedRoute>
+                    <DashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/tickets"
+                element={
+                  <ProtectedRoute>
+                    <TicketsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/tickets/new"
+                element={
+                  <ProtectedRoute>
+                    <CreateTicketPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/tickets/:ticketId"
+                element={
+                  <ProtectedRoute>
+                    <TicketDetailPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/companies"
+                element={
+                  <ProtectedRoute>
+                    <CompaniesContactsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/sla-breaches"
+                element={
+                  <ProtectedRoute allowedRoles={["team_lead", "admin"]}>
+                    <SLABreachesPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/users"
+                element={
+                  <ProtectedRoute allowedRoles={["admin"]}>
+                    <AdminUsersPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/sla"
+                element={
+                  <ProtectedRoute allowedRoles={["admin"]}>
+                    <AdminSLAPoliciesPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/system"
+                element={
+                  <ProtectedRoute allowedRoles={["admin"]}>
+                    <FoundationStatusPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            </Routes>
+          </AppShell>
+        }
+      />
+    </Routes>
   );
 }
 
@@ -30,38 +108,7 @@ export function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <AppShell>
-          <Routes>
-            <Route path="/" element={<FoundationStatusPage />} />
-            <Route path="/login" element={<LoginPlaceholderPage />} />
-            <Route
-              path="/tickets"
-              element={
-                <ProtectedRoute
-                  allowedRoles={["customer", "agent", "team_lead", "admin"]}
-                >
-                  <PlannedModulePage title="Tickets Workspace" day="Day 3" />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/companies"
-              element={
-                <ProtectedRoute allowedRoles={["agent", "team_lead", "admin"]}>
-                  <PlannedModulePage title="Companies & Contacts" day="Day 5" />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin"
-              element={
-                <ProtectedRoute allowedRoles={["admin"]}>
-                  <PlannedModulePage title="Admin & SLA Policies" day="Day 5" />
-                </ProtectedRoute>
-              }
-            />
-          </Routes>
-        </AppShell>
+        <AppRoutes />
       </BrowserRouter>
     </AuthProvider>
   );
