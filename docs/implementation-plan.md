@@ -1,0 +1,77 @@
+# SupportDesk CRM — 7-Day Implementation Plan
+
+## Phase Readiness & Development Environment Standards
+
+- **Standard Python Version & Package Manager**:
+  - **Python 3.12** is the standard version for both local development (`uv python install 3.12` / `uv venv --python 3.12`) and Docker images (`python:3.12-slim`).
+  - **`uv`** is used for Python dependency and virtual-environment management (`pyproject.toml` + `uv.lock`).
+- **Node.js & npm Requirements**:
+  - **Node.js >= 20 LTS** (verified `v24.19.0`) and **npm >= 10** (`npm.cmd 11.17.0` on Windows PowerShell where script execution policy blocks `npm.ps1`).
+  - Playwright browsers installed via `npx playwright install`.
+- **Verified Infrastructure Tools**:
+  - Docker `29.7.2`, Docker Compose `v5.4.0`, Git `2.55.0`.
+- **First-Phase Backend Dependencies (`pyproject.toml` via `uv`)**:
+  - `fastapi`, `uvicorn[standard]`, `pydantic`, `pydantic-settings`, `sqlalchemy>=2.0`, `psycopg[binary]`, `alembic`, `pwdlib[argon2]`, `pyjwt`, `python-multipart`, `celery`, `redis`, `httpx`, `google-genai` (optional real AI provider), `pytest`.
+- **First-Phase Frontend Dependencies (`package.json` via `npm.cmd`)**:
+  - `react`, `react-dom`, `react-router-dom`, `axios`, `recharts`, `lucide-react`, `typescript`, `vite`, `tailwindcss`, `vitest`, `@testing-library/react`, `@playwright/test`.
+
+---
+
+## Seven-Day Roadmap
+
+### Day 1 — Architecture, Database Schema & Project Scaffolding
+- Initialize Git repository, `.gitignore`, `.env.example`, `backend/pyproject.toml` (`uv`), and `docker-compose.yml` (PostgreSQL 16, Redis 7, Backend API, Celery Worker, Celery Beat, Frontend) with Docker health checks (`pg_isready`, `redis-cli ping`, HTTP `/api/v1/health`) and `condition: service_healthy` startup dependencies.
+- Scaffold FastAPI backend (`app/core/config.py`, `app/core/exceptions.py`, `app/db/session.py`, `/api/v1/health`).
+- Define all 13 SQLAlchemy 2.x models (including `refresh_tokens` and SLA policy snapshot columns on `sla_tracking`) with constraints, indexes, and composite tenant foreign keys.
+- Configure Alembic and verify clean-database migration (`alembic upgrade head`) + idempotent `app/db/seed.py` with realistic multi-company data and demo accounts for all 4 roles.
+- Scaffold React + TypeScript + Vite + Tailwind CSS frontend shell.
+
+### Day 2 — Authentication, RBAC, Tenant Isolation & Company/Contact Management
+- Implement Argon2id password hashing, in-memory JWT access tokens, `HttpOnly` refresh-token rotation + reuse detection (`refresh_tokens`), logout revocation (`token_version`), Redis-backed login rate limiting (`429`), and `/auth` endpoints.
+- Implement RBAC dependencies (`require_roles`) and `TenantGuard` verifying isolation across tickets, comments, attachments, notifications, ticket history, and AI context (ignoring/rejecting client-supplied `role` or `company_id` overrides).
+- Build `/users`, `/companies`, and `/contacts` repositories, services, and endpoints (including contact ticket history).
+- Write Pytest tests covering `401`/`403`/`429` enforcement, refresh rotation, cross-company isolation, and user/company management.
+
+### Day 3 — Core Ticket Workflow, Assignments, Comments & Concurrency Control
+- Implement `/tickets` CRUD with strict backend state machine transitions (`New -> Open -> In Progress -> Waiting on Customer -> Resolved -> Closed`), where `closed` is terminal and closure is manual (`POST /tickets/{id}/close` or `PATCH`).
+- Implement optimistic locking (`version` column returning `409 Conflict` on stale updates).
+- Implement manual assignment, agent self-claim, and race-safe round-robin assignment (`is_active=True AND is_available=True`).
+- Implement public comments vs `is_internal` staff notes and `ticket_history` audit logging.
+- Enforce the 7-day reopen window (`resolved_at` check on `resolved` tickets only; reject `closed` tickets with `422`).
+- Write Pytest integration tests for all ticket edge cases.
+
+### Day 4 — SLA Engine, Background Workers, File Attachments & Notifications
+- Seed and expose `/sla/policies` (configurable per priority).
+- Implement server-side 24/7 calendar-hour UTC SLA calculations with policy snapshotting into `sla_tracking`, separate first-response & resolution deadlines, multi-cycle cumulative pause/resume on `waiting_on_customer`, and reopen SLA continuation.
+- Implement Celery + Celery Beat periodic `sla_breach_sweep` guarded by Redis distributed locks and idempotent notification writes (`idempotency_key`). *(Automatic ticket closure after 7 days is excluded from mandatory initial scope and documented as a future enhancement.)*
+- Implement secure file attachments (allowlist, magic-byte validation, size limit, UUID storage, safe download headers).
+- Build in-app notification endpoints (`/notifications`) and configurable SMTP email service stub/adapter.
+
+### Day 5 — Frontend Role-Specific Experiences & Dashboards
+- Implement Login page, Auth context, Axios JWT interceptors, and protected routes per role.
+- Build shared SaaS layout (blue/white theme, sidebar, notification bell with unread count).
+- Build **Customer Portal**: company ticket list, create ticket + attachments, thread view (no internal notes), reopen within 7 days.
+- Build **Support Agent Workspace**: queue filters, ticket detail with split conversation/internal-note composer, status transitions, availability toggle, optimistic-lock conflict alert.
+- Build **Team Lead Console**: unassigned queue, manual/round-robin assignment controls, SLA breach escalation view, team workload charts.
+- Build **Admin Console**: user & agent management, company/contact directory, SLA policy editor.
+
+### Day 6 — Modular AI Service & Analytics Endpoints
+- Implement `app/services/ai/` (`AIProvider` interface, `GeminiProvider`, `RuleBasedFallbackProvider`).
+- Implement ticket classification, priority prediction, sentiment analysis (`angry`/`frustrated`/`neutral`/`positive` + urgent flag), and reply suggestion (using same-company resolved tickets only, never internal notes).
+- Integrate AI suggestion panel in the Agent/Team Lead UI with editable draft replies and explicit fallback/model badge (`provider_used`, `is_fallback`).
+- Complete `/analytics/dashboard` aggregations and Recharts visualizations (status/priority breakdown, SLA compliance %, average resolution time, tickets per agent, recent activity).
+
+### Day 7 — Comprehensive Verification, Testing, Docker Polish & Documentation
+- Implement and pass all **8 mandatory backend test scenarios** in Pytest:
+  1. **Cross-company ticket access**: Customer from Company A attempting to read/modify Company B tickets, comments, attachments, or contacts returns `403 Forbidden`.
+  2. **Internal note visibility**: Customers receive `403` when creating `is_internal=true` comments and never see internal notes in ticket/comment responses.
+  3. **Concurrent ticket assignments**: Simultaneous assignment/round-robin requests preserve `uq_active_ticket_assignment`, prevent double-assignment, and never assign inactive or unavailable agents.
+  4. **SLA pause and resume**: Multiple `waiting_on_customer` pause/resume cycles accumulate `total_paused_seconds`, extend deadlines accurately, and prevent false breaches while paused.
+  5. **Seven-day reopening boundary**: Reopening at `6d 23h` succeeds; reopening at `7d 1m` or on a `closed` ticket returns `422 Unprocessable Entity`.
+  6. **Concurrent ticket updates**: Simultaneous updates with the same `version` succeed once (`version + 1`) and return `409 Conflict` for the stale writer.
+  7. **Invalid attachment uploads**: Disallowed extensions (`.exe`, `.svg`, `.html`), spoofed MIME headers failing magic-byte verification, and files exceeding `5 MB` are rejected (`422`).
+  8. **AI fallback without an API key**: Missing/empty `AI_API_KEY` or provider failure executes `RuleBasedFallbackProvider` cleanly with `is_fallback=true` and `provider_used="fallback_rules"`.
+- Add Vitest + React Testing Library component tests and **Playwright** end-to-end tests covering login/role routing, customer ticket submission, agent reply vs internal note isolation, assignment, and SLA admin updates.
+- Verify clean-database migrations, idempotent seeding, and `docker compose up --build` health checks in under 15 minutes.
+- Provide a **reproducible single-command test procedure** (e.g., `scripts/run-tests.ps1` / `Makefile` target running backend Pytest, frontend Vitest, and Playwright E2E against the Docker stack).
+- Finalize `README.md` with setup instructions, architecture & ER diagrams, demo credentials, API reference, test commands, future enhancements (e.g., business-hour SLA calendars, automated 7-day ticket closure), and known limitations.
