@@ -35,6 +35,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      target: runtime
     container_name: supportdesk-backend
     env_file:
       - .env
@@ -64,6 +65,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      target: runtime
     container_name: supportdesk-celery-worker
     command: ["uv", "run", "--no-sync", "celery", "-A", "app.workers.celery_app", "worker", "--loglevel=info"]
     env_file:
@@ -82,6 +84,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      target: runtime
     container_name: supportdesk-celery-beat
     command: ["uv", "run", "--no-sync", "celery", "-A", "app.workers.celery_app", "beat", "--loglevel=info"]
     env_file:

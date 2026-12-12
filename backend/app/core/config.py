@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import Annotated
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     LOGIN_RATE_LIMIT_PER_MINUTE: int = 5
+    LOGIN_RATE_LIMIT_WINDOW_SECONDS: int = 60
+    REFRESH_COOKIE_NAME: str = "supportdesk_refresh_token"
+    COOKIE_SECURE: bool = False
+    COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
 
     DATABASE_URL: str = Field(..., min_length=1)
     REDIS_URL: str = Field(..., min_length=1)
