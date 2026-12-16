@@ -53,12 +53,7 @@ apiClient.interceptors.response.use(
     ) {
       originalRequest._retry = true;
       try {
-        if (!refreshPromise) {
-          refreshPromise = refreshSession().finally(() => {
-            refreshPromise = null;
-          });
-        }
-        const refreshed = await refreshPromise;
+        const refreshed = await refreshSession();
         setAccessToken(refreshed.access_token);
         originalRequest.headers.Authorization = `Bearer ${refreshed.access_token}`;
         return apiClient(originalRequest);
@@ -82,10 +77,19 @@ export async function loginRequest(payload: LoginPayload): Promise<AuthTokenResp
   return response.data;
 }
 
-export async function refreshSession(): Promise<AuthTokenResponse> {
-  const response = await apiClient.post<AuthTokenResponse>("/auth/refresh");
-  setAccessToken(response.data.access_token);
-  return response.data;
+export function refreshSession(): Promise<AuthTokenResponse> {
+  if (!refreshPromise) {
+    refreshPromise = apiClient
+      .post<AuthTokenResponse>("/auth/refresh")
+      .then((response) => {
+        setAccessToken(response.data.access_token);
+        return response.data;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
 }
 
 export async function logoutRequest(): Promise<void> {
